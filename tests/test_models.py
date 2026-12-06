@@ -24,6 +24,60 @@ from ats_models import (
 
 
 class ModelTests(unittest.TestCase):
+    def test_paths_read_and_update_model_fields_and_list_items(self) -> None:
+        record = ResumeRecord.model_validate({
+            "positions": [{"title": "Engineer"}],
+            "skills": [["Python"]],
+        })
+        self.assertEqual(record[["positions", 0, "title"]], "Engineer")
+        record[["positions", 0, "title"]] = "Senior Engineer"
+        record[["skills", 0, 0]] = "Go"
+        record[["successful"]] = True
+        self.assertEqual(record.positions[0].title, "Senior Engineer")
+        self.assertEqual(record.skills, [["Go"]])
+        self.assertIs(record.successful, True)
+
+    def test_path_updates_validate_model_fields_and_reject_invalid_paths(self) -> None:
+        record = ResumeRecord(skills=[["Python"]])
+        before = record.model_dump(exclude_unset=True)
+        with self.assertRaises(ValidationError):
+            record[["successful"]] = "yes"
+        self.assertEqual(record.model_dump(exclude_unset=True), before)
+        for path in ([], [0], [True], ["skills", "0"], ["skills", 99], ["contact", "email"]):
+            with self.subTest(path=path), self.assertRaises((ValueError, TypeError, IndexError)):
+                record[path] = "invalid"
+        self.assertEqual(record.model_dump(exclude_unset=True), before)
+
+    def test_path_updates_preserve_unset_fields(self) -> None:
+        record = JobRecord()
+        keywords = {"technologies": ["Python"]}
+        record[["keywords"]] = keywords
+        record[["keywords", "technologies", 0]] = "Go"
+        record[["keywords", "custom"]] = {"kept": True}
+        self.assertEqual(record.model_fields_set, {"keywords"})
+        self.assertEqual(record.keywords.technologies, ["Go"])
+        self.assertEqual(record.keywords.model_extra["custom"], {"kept": True})
+
+    def test_path_updates_mutate_existing_objects_in_place(self) -> None:
+        record = ResumeRecord.model_validate({
+            "positions": [{"title": "Engineer"}], "skills": [["Python"]],
+        })
+        positions, position, skills = record.positions, record.positions[0], record.skills
+        record[["positions", 0, "title"]] = "Senior Engineer"
+        row = ["Go"]
+        record[["skills", 0]] = row
+        self.assertIs(record.positions, positions)
+        self.assertIs(record.positions[0], position)
+        self.assertIs(record.skills, skills)
+        self.assertIs(record.skills[0], row)
+        self.assertEqual(position.title, "Senior Engineer")
+
+    def test_paths_use_standard_python_list_indexing(self) -> None:
+        record = ResumeRecord(skills=[["Python", "Go"]])
+        record[["skills", -1, -1]] = "Rust"
+        self.assertEqual(record[["skills", -1, -1]], "Rust")
+        self.assertEqual(record.skills, [["Python", "Rust"]])
+
     def test_job_content_and_storage_have_different_requiredness(self) -> None:
         with self.assertRaises(ValidationError):
             Job()

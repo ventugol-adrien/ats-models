@@ -1,6 +1,6 @@
 [project]
 name = "ats-models"
-version = "0.1.0"
+version = "0.2.0"
 description = "Database-aligned data contracts for jobs, resumes, and applications"
 readme = "README.md"
 authors = [{ name = "Adrien Ventugol", email = "ventugol.adrien@gmail.com" }]

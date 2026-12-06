@@ -23,6 +23,28 @@ class ContentModel(BaseModel):
         strict=True, extra="allow", allow_inf_nan=False, validate_assignment=True
     )
 
+    def __getitem__(self, path: list[str | int]) -> Any:
+        item: Any = self
+        for key in path:
+            if isinstance(item, ContentModel):
+                if not isinstance(key, str):
+                    raise ValueError(f"Expected a model field name: {path!r}")
+                item = getattr(item, key)
+            else:
+                item = item[key]
+        return item
+
+    def __setitem__(self, path: list[str | int], value: Any) -> None:
+        if not path or not isinstance(path[0], str):
+            raise ValueError(f"Expected a field name at the start of path: {path!r}")
+        parent = self[path[:-1]]
+        if isinstance(parent, ContentModel):
+            if not isinstance(path[-1], str):
+                raise ValueError(f"Expected a model field name: {path!r}")
+            setattr(parent, path[-1], value)
+        else:
+            parent[path[-1]] = value
+
     @model_validator(mode="after")
     def validate_json_extras(self) -> Self:
         if self.model_extra:
@@ -287,6 +309,37 @@ class GenerateResponse(BaseModel):
     resume: dict[str, Any]
 
 
+JOB_GENERATION_FIELDS = ("title", "company", "location", "company_domain", "keywords")
+
+
+class GenerateJobRequest(BaseModel):
+    job: JobInput
+    items: list[str] = Field(
+        default_factory=lambda: list(JOB_GENERATION_FIELDS), min_length=1
+    )
+
+    @field_validator("job")
+    @classmethod
+    def require_description(cls, job: JobInput) -> JobInput:
+        if not job.description or not job.description.strip():
+            raise ValueError("job.description is required for job field extraction")
+        return job
+
+    @field_validator("items")
+    @classmethod
+    def unique_items(cls, items: list[str]) -> list[str]:
+        if len(set(items)) != len(items):
+            raise ValueError("items must not contain duplicates")
+        unknown = set(items) - set(JOB_GENERATION_FIELDS)
+        if unknown:
+            raise ValueError(f"unknown job item(s): {', '.join(sorted(unknown))}")
+        return items
+
+
+class GenerateJobResponse(BaseModel):
+    job: JobInput
+
+
 class Application(ContentModel):
     """Decoded projection of the existing applications view, not a new entity."""
 
@@ -315,10 +368,20 @@ def _validate_json_text(value: str | None) -> str | None:
 
 
 JOB_JSON_FIELDS = frozenset({"keywords"})
-RESUME_JSON_FIELDS = frozenset({
-    "technologies", "skills", "positions", "checklist", "education",
-    "languages", "awards", "projects", "contact", "basis_for_resumes",
-})
+RESUME_JSON_FIELDS = frozenset(
+    {
+        "technologies",
+        "skills",
+        "positions",
+        "checklist",
+        "education",
+        "languages",
+        "awards",
+        "projects",
+        "contact",
+        "basis_for_resumes",
+    }
+)
 
 
 class StorageRow(BaseModel):
