@@ -5,7 +5,7 @@
 The package provides shared Pydantic models, pure representation adapters,
 resume section schemas/validators, and a `validate`/`schema` CLI. It does not
 connect to databases, call providers, render documents, or alter SQL schemas.
-`ingest-job` and `generate-resume` now import their Pydantic data models from this
+`ingest-job` and `ats-generate` now import their Pydantic data models from this
 package; other consumers are unchanged.
 
 Its existing request/result models are available directly as
@@ -15,7 +15,14 @@ model to add enrichment methods. Its existing JSON names are unchanged.
 
 Generation's existing contracts are exported as `GenerationJob`,
 `GenerateRequest`, and `GenerateResponse`, using the same shared `JobKeywords`.
-Generation logic and item schemas stay in `generate-resume`.
+Generation logic and item schemas stay in `ats-generate`.
+
+Job field extraction uses `GenerateJobRequest` and `GenerateJobResponse`.
+The request wraps the existing nullable `JobInput`, requires a non-blank
+description, and optionally selects `title`, `company`, `location`,
+`company_domain`, and `keywords` through `items`. Duplicate, unknown, and empty
+selections are rejected. The response wraps a `JobInput`, preserving supplied
+extras such as location and company domain without changing storage contracts.
 
 Requires Python 3.14+ and Pydantic 2.14.3+. From this directory:
 
@@ -56,6 +63,15 @@ Use `JobInput` and `ResumeDraft` for incomplete content, `Job` and `Resume` for
 structurally complete content, and `JobRecord`/`ResumeRecord` for decoded stored
 payloads. Draft and complete models are separate types rather than mutable
 subclasses that narrow nullable fields.
+
+Content models support path access and assignment, for example
+`record[["positions", 0, "title"]] = "Senior Engineer"`. Assignments mutate in
+place without copying models or containers and preserve unrelated unset fields.
+Model-field assignments use Pydantic validation; list/dictionary mutations
+require explicit record validation before persistence. Paths traverse live
+model values and use normal Python list indexing.
+Intermediate containers must exist; final object keys may be added where the
+model permits extras.
 
 `JobRow`, `ResumeRow`, and `ApplicationRow` mirror the actual SQL columns:
 every row column is required, nullable columns accept null, and JSON text
@@ -199,8 +215,8 @@ its behavior. Transformer, renderer, and storage integration remain.
 
 | Consumer | Current contract | Implication |
 | --- | --- | --- |
-| [generate-resume](../../generate-resume/src/generate_resume/generate.py) | Local `Job` and `JobKeywords`; resume input/output are dictionaries; IDs load `item_json`. | Replace duplicate job types; introduce typed draft/output validation without losing existing custom fields. |
-| [Generation schemas](../../generate-resume/src/generate_resume/resume_items.py) | Handwritten schemas repeat resume sections and constraints. Generated JSON is parsed but not validated against the returned section's type. | Derive schemas and validate outputs from the same shared field definitions. |
+| [ats-generate](../../ats-generate/src/ats_generate/generate.py) | Local `Job` and `JobKeywords`; resume input/output are dictionaries; IDs load `item_json`. | Replace duplicate job types; introduce typed draft/output validation without losing existing custom fields. |
+| [Generation schemas](../../ats-generate/src/ats_generate/resume_items.py) | Handwritten schemas repeat resume sections and constraints. Generated JSON is parsed but not validated against the returned section's type. | Derive schemas and validate outputs from the same shared field definitions. |
 | [latex-resume](../../latex-resume/src/latex_resume/models.py) | Pydantic components own rendering; `Resume` also loads SQLite records and compiles PDFs. Includes candidate-specific defaults and narrow enums/URLs. | Extract reusable data definitions, leaving rendering, profile defaults, and database access in consumers. |
 | [ingest-job](../../utils/ingest-job/src/ingest_job/models.py) | A second keyword model; `JobDescription` includes timestamps, enrichment, favicon creation, and LLM extraction. | Separate input, domain data, stored records, and enrichment services. |
 | [Ashby transformer](../../utils/transformer/libexec/platforms/ashby/job_description.py) | Partial job objects with `job_url`; absent values become empty strings. Outputs one JSON document per input object. | Target a shared job input contract; keep source parsing outside the package and document stream framing. |
